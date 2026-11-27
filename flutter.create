@@ -1,0 +1,429 @@
+{"template":"app"}
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:intl/intl.dart';
+
+void main() {
+  runApp(const SmartTaskApp());
+}
+
+// =========================================================
+// 1. DATA MODEL (Task Structure from your Wireframe)
+// =========================================================
+class TaskItem {
+  String name;
+  String deadline;
+  String priority;
+  String category;
+
+  TaskItem({
+    required this.name,
+    required this.deadline,
+    required this.priority,
+    required this.category,
+  });
+
+  // Convert task object to String for local storage
+  String toRawString() => '$name|$deadline|$priority|$category';
+
+  // Parse task back from storage
+  factory TaskItem.fromRawString(String str) {
+    final parts = str.split('|');
+    if (parts.length >= 4) {
+      return TaskItem(
+        name: parts[0],
+        deadline: parts[1],
+        priority: parts[2],
+        category: parts[3],
+      );
+    }
+    return TaskItem(
+      name: str,
+      deadline: 'No date chosen',
+      priority: 'Medium',
+      category: 'General',
+    );
+  }
+}
+
+// =========================================================
+// 2. ROOT APP (SECTION B - Theme & MaterialApp)
+// =========================================================
+class SmartTaskApp extends StatelessWidget {
+  const SmartTaskApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'Smart Task Planner',
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
+        useMaterial3: true,
+      ),
+      home: const HomeScreen(),
+    );
+  }
+}
+
+// =========================================================
+// 3. HOME SCREEN (SECTION B, D, E & CRUD READ/UPDATE/DELETE)
+// =========================================================
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  // STATE VARIABLES (App Memory)
+  List<TaskItem> tasks = [];
+  final TextEditingController _editController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    loadFromStorage();
+  }
+
+  @override
+  void dispose() {
+    _editController.dispose();
+    super.dispose();
+  }
+
+  // PART A: LOCAL STORAGE (SHARED PREFERENCES)
+  Future<void> saveToStorage() async {
+    final prefs = await SharedPreferences.getInstance();
+    final rawList = tasks.map((t) => t.toRawString()).toList();
+    await prefs.setStringList('saved_task_objects', rawList);
+  }
+
+  Future<void> loadFromStorage() async {
+    final prefs = await SharedPreferences.getInstance();
+    final rawList = prefs.getStringList('saved_task_objects') ?? [];
+
+    setState(() {
+      tasks = rawList.map((str) => TaskItem.fromRawString(str)).toList();
+    });
+  }
+
+  // SECTION B: NAVIGATE TO ADD TASK SCREEN (Navigator.push)
+  Future<void> _openAddTaskScreen() async {
+    final TaskItem? result = await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const AddTaskScreen()),
+    );
+
+    if (result != null) {
+      setState(() {
+        tasks.add(result);
+      });
+      saveToStorage();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Task added successfully!')),
+      );
+    }
+  }
+
+  // WEEK 15 - DELETE: Remove task by index using removeAt(index)
+  void deleteTask(int index) {
+    setState(() {
+      tasks.removeAt(index);
+    });
+    saveToStorage();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Task deleted.')),
+    );
+  }
+
+  // WEEK 15 - UPDATE: Edit task using AlertDialog inside setState
+  void editTask(int index) {
+    _editController.text = tasks[index].name;
+    String tempDate = tasks[index].deadline;
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Edit Task Details'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _editController,
+                decoration: const InputDecoration(
+                  labelText: 'Task Title',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Icon(Icons.calendar_today, size: 18, color: Colors.indigo),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('Due: $tempDate', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      DateTime? picked = await showDatePicker(
+                        context: context,
+                        initialDate: DateTime.now(),
+                        firstDate: DateTime(2026),
+                        lastDate: DateTime(2100),
+                      );
+                      if (picked != null) {
+                        setDialogState(() {
+                          tempDate = DateFormat('dd MMM yyyy').format(picked);
+                        });
+                      }
+                    },
+                    child: const Text('Pick Date'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                if (_editController.text.trim().isEmpty) return;
+                setState(() {
+                  tasks[index].name = _editController.text.trim();
+                  tasks[index].deadline = tempDate;
+                });
+                saveToStorage();
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Task updated!')),
+                );
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.grey.shade100,
+      appBar: AppBar(
+        title: const Text(
+          'Smart Task Planner',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        backgroundColor: Colors.indigo,
+        foregroundColor: Colors.white,
+        centerTitle: true,
+      ),
+      // SECTION D & E / WEEK 15 READ: Conditional rendering & ListView.builder
+      body: tasks.isEmpty
+          ? const Center(
+              child: Text(
+                'No tasks yet. Tap "+" to add your first task!',
+                style: TextStyle(color: Colors.grey, fontSize: 16),
+              ),
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: tasks.length,
+              itemBuilder: (context, index) {
+                final item = tasks[index];
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: Colors.indigo.shade100,
+                      foregroundColor: Colors.indigo,
+                      child: Text('${index + 1}'),
+                    ),
+                    title: Text(
+                      item.name,
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Text(
+                      'Due: ${item.deadline} • Priority: ${item.priority}\nCategory: ${item.category}',
+                    ),
+                    isThreeLine: true,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.edit, color: Colors.blue),
+                          onPressed: () => editTask(index),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete, color: Colors.red),
+                          onPressed: () => deleteTask(index),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _openAddTaskScreen,
+        backgroundColor: Colors.indigo,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.add),
+        label: const Text('Add Task'),
+      ),
+    );
+  }
+}
+
+// =========================================================
+// 4. ADD TASK SCREEN (SECTION B, C & WEEK 15 CREATE)
+// =========================================================
+class AddTaskScreen extends StatefulWidget {
+  const AddTaskScreen({super.key});
+
+  @override
+  State<AddTaskScreen> createState() => _AddTaskScreenState();
+}
+
+class _AddTaskScreenState extends State<AddTaskScreen> {
+  // SECTION C: TextEditingController & Disposal
+  final TextEditingController _nameController = TextEditingController();
+  String _selectedDate = 'No date chosen';
+  String _selectedPriority = 'Medium';
+  String _selectedCategory = 'General';
+
+  final List<String> _priorities = ['Low', 'Medium', 'High'];
+  final List<String> _categories = ['School', 'Work', 'Personal', 'General'];
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime.now(),
+      firstDate: DateTime(2026),
+      lastDate: DateTime(2100),
+    );
+
+    if (picked != null) {
+      setState(() {
+        _selectedDate = DateFormat('dd MMM yyyy').format(picked);
+      });
+    }
+  }
+
+  void _submitTask() {
+    // SECTION C & D: Input validation & SnackBar feedback
+    if (_nameController.text.trim().isEmpty || _selectedDate == 'No date chosen') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter a task name and select a deadline date.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    final newTask = TaskItem(
+      name: _nameController.text.trim(),
+      deadline: _selectedDate,
+      priority: _selectedPriority,
+      category: _selectedCategory,
+    );
+
+    // SECTION B: Return back to HomeScreen via Navigator.pop
+    Navigator.pop(context, newTask);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Reminder / Add Task'),
+        backgroundColor: Colors.indigo,
+        foregroundColor: Colors.white,
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Task Name',
+                  hintText: 'e.g., Finish Math Homework',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.task),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.calendar_today, color: Colors.indigo),
+                  title: Text('Deadline: $_selectedDate'),
+                  trailing: TextButton(
+                    onPressed: _pickDate,
+                    child: const Text('Pick Date'),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                value: _selectedPriority,
+                decoration: const InputDecoration(
+                  labelText: 'Priority Level',
+                  border: OutlineInputBorder(),
+                ),
+                items: _priorities
+                    .map((p) => DropdownMenuItem(value: p, child: Text(p)))
+                    .toList(),
+                onChanged: (val) {
+                  if (val != null) setState(() => _selectedPriority = val);
+                },
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                value: _selectedCategory,
+                decoration: const InputDecoration(
+                  labelText: 'Category',
+                  border: OutlineInputBorder(),
+                ),
+                items: _categories
+                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                    .toList(),
+                onChanged: (val) {
+                  if (val != null) setState(() => _selectedCategory = val);
+                },
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton.icon(
+                onPressed: _submitTask,
+                icon: const Icon(Icons.save),
+                label: const Text('Save Task'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.indigo,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
